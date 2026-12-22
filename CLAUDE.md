@@ -14,9 +14,9 @@ Vanilla JavaScript Tetris (HTML5 Canvas + CSS). No dependencies, no build step, 
 
 Three files, with `game.js` holding all logic (loaded as a classic script, not a module):
 
-- `index.html` defines the DOM that `game.js` looks up by ID at load time (`board`, `next-canvas`, `score`, `lines`, `level`, `overlay`, `overlay-title`, `overlay-score`, `restart-btn`, `theme-toggle`, `theme-label`, `power-status`). Renaming or removing an ID breaks the script.
+- `index.html` defines the DOM that `game.js` looks up by ID at load time (`board`, `next-canvas`, `score`, `lines`, `level`, `overlay`, `overlay-title`, `overlay-score`, `restart-btn`, `theme-toggle`, `theme-label`, `power-status`, `start-screen`, `start-table`, `play-btn`, `gameover-records`, `gameover-table`, `score-form`, `player-name`). Renaming or removing an ID breaks the script.
 - `style.css` styles the layout and the `.overlay` / `.hidden` classes used for the PAUSA and GAME OVER states.
-- `game.js` uses module-level mutable state (`board`, `current`, `next`, `score`, `lines`, `level`, `paused`, `gameOver`, `dropInterval`, ...) that is reset in `init()`. `init()` also serves as the restart handler.
+- `game.js` uses module-level mutable state (`board`, `current`, `next`, `score`, `lines`, `level`, `paused`, `gameOver`, `dropInterval`, ...) that is reset in `init()`. `init()` starts a game from the Jugar button and also serves as the restart handler. On page load it is not called: `gameOver = true` blocks input while `#start-screen` is shown, and `current`/`next` are undefined.
 
 ### Game loop and state flow
 
@@ -26,6 +26,7 @@ Three files, with `game.js` holding all logic (loaded as a classic script, not a
 - A row is full when its empty cells are covered by wildcards (`isRowFull()`, `WILD = 9`).
 - `clearLines()` owns level and speed progression (`level = floor(lines/10)+1`, `dropInterval = max(100, 1000 - (level-1)*90)`) and the line-clear score (`LINE_SCORES[cleared] * level`). Soft drop gives +1 per cell and hard drop +2 per cell.
 - Pieces are 2D matrices of color indices. `PIECES` is indexed 1–8 and 0 means empty. `COLORS` also has 9 (wildcard) and 10–15 (power-ups, with `ICONS`); keep those out of `PIECES`, since `randomPiece()` draws over its length. The same index is written into `board` on merge, so the color follows the cell.
+- Records: `localStorage['records']` holds `{ top: [{name, score}], bestCombo, maxLines }`, validated by `loadRecords()`. `endGame()` updates combo/lines and leaves `pendingScore` to be saved by the form, or by `init()` on restart. `renderRecords()` draws both screens; names go through `textContent` only. `lockPiece()` counts the combo from `clearLines()`'s return value.
 - All movement goes through `collide(shape, ox, oy)`. Rotation (`tryRotate`) rotates a copy of the matrix clockwise and tries horizontal kicks `[0, -1, 1, -2, 2]`. There is no SRS or 7-bag, and piece choice is uniform random.
 - `draw()` renders every frame: grid, board, ghost piece (`ghostY()`, alpha 0.2), then the current piece. The next-piece preview is redrawn only on `spawn()`.
-- Keyboard input lives in a single `keydown` listener. `P` is handled before the `paused || gameOver` guard. The listener also calls `updateHUD()` after every key.
+- Keyboard input lives in a single `keydown` listener, which ignores events from inputs. `P` is handled before the `paused || gameOver` guard. The listener also calls `updateHUD()` after every key.
