@@ -14,7 +14,7 @@ Vanilla JavaScript Tetris (HTML5 Canvas + CSS). No dependencies, no build step, 
 
 Three files, with `game.js` holding all logic (loaded as a classic script, not a module):
 
-- `index.html` defines the DOM that `game.js` looks up by ID at load time (`board`, `next-canvas`, `score`, `lines`, `level`, `overlay`, `overlay-title`, `overlay-score`, `restart-btn`, `theme-toggle`, `theme-label`, `power-status`). Renaming or removing an ID breaks the script.
+- `index.html` defines the DOM that `game.js` looks up by ID at load time (`board`, `next-canvas`, `score`, `lines`, `level`, `overlay`, `overlay-title`, `overlay-score`, `restart-btn`, `theme-toggle`, `theme-label`, `power-status`, `skin-select`). Renaming or removing an ID breaks the script.
 - `style.css` styles the layout and the `.overlay` / `.hidden` classes used for the PAUSA and GAME OVER states.
 - `game.js` uses module-level mutable state (`board`, `current`, `next`, `score`, `lines`, `level`, `paused`, `gameOver`, `dropInterval`, ...) that is reset in `init()`. `init()` also serves as the restart handler.
 
@@ -27,5 +27,6 @@ Three files, with `game.js` holding all logic (loaded as a classic script, not a
 - `clearLines()` owns level and speed progression (`level = floor(lines/10)+1`, `dropInterval = max(100, 1000 - (level-1)*90)`) and the line-clear score (`LINE_SCORES[cleared] * level`). Soft drop gives +1 per cell and hard drop +2 per cell.
 - Pieces are 2D matrices of color indices. `PIECES` is indexed 1–8 and 0 means empty. `COLORS` also has 9 (wildcard) and 10–15 (power-ups, with `ICONS`); keep those out of `PIECES`, since `randomPiece()` draws over its length. The same index is written into `board` on merge, so the color follows the cell.
 - All movement goes through `collide(shape, ox, oy)`. Rotation (`tryRotate`) rotates a copy of the matrix clockwise and tries horizontal kicks `[0, -1, 1, -2, 2]`. There is no SRS or 7-bag, and piece choice is uniform random.
+- Skins: each `SKINS` entry has `label`, `colors` (same indices as `COLORS`) and `draw(context, px, py, size, color)` for the block body; `drawBlock()` handles alpha and icons. `applySkin()` sets `data-skin` on `<html>` (CSS variables), persists `localStorage['skin']` and calls `applyTheme()`, which re-reads the variables and repaints. Neon forces the dark theme and disables the toggle without overwriting `themePref`; its glowing blocks are cached as sprites (`neonSprite()`).
 - `draw()` renders every frame: grid, board, ghost piece (`ghostY()`, alpha 0.2), then the current piece. The next-piece preview is redrawn only on `spawn()`.
 - Keyboard input lives in a single `keydown` listener. `P` is handled before the `paused || gameOver` guard. The listener also calls `updateHUD()` after every key.

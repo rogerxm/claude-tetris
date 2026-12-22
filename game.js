@@ -42,6 +42,49 @@ const ICONS = {
   [FREEZE]: '❄',
 };
 
+// Cada skin tiene su paleta (mismos índices que COLORS) y dibuja el cuerpo del bloque
+const SKINS = {
+  retro: { label: 'Retro', colors: COLORS, draw: drawRetroBlock },
+  neon: {
+    label: 'Neon',
+    colors: [
+      null, '#00f0ff', '#fff200', '#d94bff', '#39ff14', '#ff3860', '#4d8dff', '#ff9a1f',
+      '#c8d0ff', '#ff3fd0', '#ff4040', '#ffe600', '#ffe600', '#c062ff', '#ff8a5c', '#1fc8ff',
+    ],
+    draw: drawNeonBlock,
+  },
+  pastel: {
+    label: 'Pastel',
+    colors: [
+      null, '#a8e6ef', '#fdeaa7', '#d7bde8', '#bfe3c0', '#f5b7b1', '#bcd4f6', '#fbd0a4',
+      '#cfd2da', '#f8bbd9', '#f4a6a6', '#fbe58f', '#fbe58f', '#d9a8e2', '#cbb3a8', '#a6dcf7',
+    ],
+    draw: drawPastelBlock,
+  },
+  pixel: {
+    label: 'Pixel art',
+    colors: [
+      null, '#29b6c8', '#e8b923', '#9c4fc4', '#4caf50', '#e04848', '#4a7fe0', '#ee8a22',
+      '#8a8f99', '#e8558f', '#e53935', '#f2c81d', '#f2c81d', '#9c3fb0', '#a1745f', '#1e9fe0',
+    ],
+    draw: drawPixelBlock,
+  },
+};
+
+// Textura de 7×7 "píxeles": l = luz, d = sombra
+const PIXEL_PATTERN = [
+  'llllll.',
+  'l.....d',
+  'l.ll..d',
+  'l.l...d',
+  'l...d.d',
+  'l..dd.d',
+  '.dddddd',
+];
+
+const NEON_PAD = 12; // margen del sprite para que quepa el resplandor
+const neonSprites = new Map();
+
 const PIECES = [
   null,
   [[0,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]], // I
@@ -74,13 +117,19 @@ const restartBtn = document.getElementById('restart-btn');
 const themeToggle = document.getElementById('theme-toggle');
 const themeLabel = document.getElementById('theme-label');
 const powerStatusEl = document.getElementById('power-status');
+const skinSelect = document.getElementById('skin-select');
 
 let gridColor = '#22222e';
 let shineColor = 'rgba(255,255,255,0.12)';
+let skin = SKINS.retro;
+let themePref = 'dark';
+let skinByPointer = false;
 
 function applyTheme(theme) {
-  document.documentElement.dataset.theme = theme;
-  const light = theme === 'light';
+  themePref = theme;
+  // Neon es siempre oscuro, sin perder la preferencia guardada
+  const light = theme === 'light' && skin !== SKINS.neon;
+  document.documentElement.dataset.theme = light ? 'light' : 'dark';
   themeToggle.setAttribute('aria-checked', String(light));
   themeLabel.textContent = light ? 'Modo oscuro' : 'Modo claro';
   const styles = getComputedStyle(document.documentElement);
@@ -93,13 +142,32 @@ function applyTheme(theme) {
 }
 
 function toggleTheme() {
-  applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+  if (skin === SKINS.neon) return;
+  applyTheme(themePref === 'light' ? 'dark' : 'light');
 }
 
 function loadTheme() {
   let saved = null;
   try { saved = localStorage.getItem('theme'); } catch (e) {}
   applyTheme(saved === 'light' ? 'light' : 'dark');
+}
+
+function applySkin(name) {
+  if (!Object.hasOwn(SKINS, name)) name = 'retro';
+  skin = SKINS[name];
+  document.documentElement.dataset.skin = name;
+  skinSelect.value = name;
+  themeToggle.disabled = skin === SKINS.neon;
+  try { localStorage.setItem('skin', name); } catch (e) {}
+  // Después de data-skin: relee las variables CSS y repinta
+  applyTheme(themePref);
+}
+
+function loadSkin() {
+  for (const [name, { label }] of Object.entries(SKINS)) skinSelect.add(new Option(label, name));
+  let saved = null;
+  try { saved = localStorage.getItem('skin'); } catch (e) {}
+  applySkin(saved);
 }
 
 let board, current, next, score, lines, level, paused, gameOver, lastTime, dropAccum, dropInterval, animId;
@@ -332,15 +400,74 @@ function updatePowerStatus() {
   canvas.classList.toggle('frozen', frozen);
 }
 
-function drawBlock(context, x, y, colorIndex, size, alpha) {
-  if (!colorIndex) return;
-  const color = COLORS[colorIndex];
-  context.globalAlpha = alpha ?? 1;
+function drawRetroBlock(context, px, py, size, color) {
   context.fillStyle = color;
-  context.fillRect(x * size + 1, y * size + 1, size - 2, size - 2);
+  context.fillRect(px + 1, py + 1, size - 2, size - 2);
   // highlight
   context.fillStyle = shineColor;
-  context.fillRect(x * size + 1, y * size + 1, size - 2, 4);
+  context.fillRect(px + 1, py + 1, size - 2, 4);
+}
+
+// shadowBlur es caro: cada bloque con resplandor se dibuja una vez y se reutiliza
+function neonSprite(size, color) {
+  const key = `${color}|${size}`;
+  let sprite = neonSprites.get(key);
+  if (!sprite) {
+    sprite = document.createElement('canvas');
+    sprite.width = sprite.height = size + NEON_PAD * 2;
+    const s = sprite.getContext('2d');
+    s.shadowColor = color;
+    s.shadowBlur = 12;
+    s.fillStyle = color;
+    s.fillRect(NEON_PAD + 3, NEON_PAD + 3, size - 6, size - 6);
+    s.shadowBlur = 0;
+    s.strokeStyle = 'rgba(255,255,255,0.7)';
+    s.lineWidth = 1.5;
+    s.strokeRect(NEON_PAD + 4.5, NEON_PAD + 4.5, size - 9, size - 9);
+    neonSprites.set(key, sprite);
+  }
+  return sprite;
+}
+
+function drawNeonBlock(context, px, py, size, color) {
+  context.drawImage(neonSprite(size, color), px - NEON_PAD, py - NEON_PAD);
+}
+
+// Con arcTo en lugar de roundRect, que falta en navegadores antiguos
+function fillRounded(context, x, y, w, h, radius) {
+  context.beginPath();
+  context.moveTo(x + radius, y);
+  context.arcTo(x + w, y, x + w, y + h, radius);
+  context.arcTo(x + w, y + h, x, y + h, radius);
+  context.arcTo(x, y + h, x, y, radius);
+  context.arcTo(x, y, x + w, y, radius);
+  context.fill();
+}
+
+function drawPastelBlock(context, px, py, size, color) {
+  context.fillStyle = color;
+  fillRounded(context, px + 1, py + 1, size - 2, size - 2, 8);
+  context.fillStyle = 'rgba(255,255,255,0.45)';
+  fillRounded(context, px + 5, py + 4, size - 10, 5, 2.5);
+}
+
+function drawPixelBlock(context, px, py, size, color) {
+  context.fillStyle = color;
+  context.fillRect(px + 1, py + 1, size - 2, size - 2);
+  const unit = (size - 2) / PIXEL_PATTERN.length;
+  PIXEL_PATTERN.forEach((row, r) => {
+    for (let c = 0; c < row.length; c++) {
+      if (row[c] === '.') continue;
+      context.fillStyle = row[c] === 'l' ? 'rgba(255,255,255,0.4)' : 'rgba(0,0,0,0.3)';
+      context.fillRect(px + 1 + c * unit, py + 1 + r * unit, unit, unit);
+    }
+  });
+}
+
+function drawBlock(context, x, y, colorIndex, size, alpha) {
+  if (!colorIndex) return;
+  context.globalAlpha = alpha ?? 1;
+  skin.draw(context, x * size, y * size, size, skin.colors[colorIndex]);
   const icon = ICONS[colorIndex];
   if (icon) {
     context.fillStyle = '#1e1e2a';
@@ -381,7 +508,7 @@ function draw() {
   // destello de Bomba y Rayo
   if (flash) {
     ctx.globalAlpha = Math.max(0, flash.left / FLASH_MS) * 0.7;
-    ctx.fillStyle = COLORS[BEAM_ROW];
+    ctx.fillStyle = skin.colors[BEAM_ROW];
     for (const [x, y] of flash.cells) ctx.fillRect(x * BLOCK, y * BLOCK, BLOCK, BLOCK);
     ctx.globalAlpha = 1;
   }
@@ -484,6 +611,13 @@ function init() {
 }
 
 document.addEventListener('keydown', e => {
+  // Las teclas sobre el selector de skin no llegan al juego, salvo que se abriera
+  // con el ratón (cerrarlo sin cambiar no dispara 'change') o se pulse Escape
+  if (e.target.tagName === 'SELECT') {
+    if (!skinByPointer && e.code !== 'Escape') return;
+    e.preventDefault();
+    e.target.blur();
+  }
   if (e.code === 'KeyP') { togglePause(); return; }
   if (e.code === 'KeyT') { toggleTheme(); return; }
   if (paused || gameOver) return;
@@ -515,5 +649,13 @@ themeToggle.addEventListener('click', () => {
   themeToggle.blur(); // evita que Espacio active el botón durante la partida
 });
 
+skinSelect.addEventListener('pointerdown', () => { skinByPointer = true; });
+skinSelect.addEventListener('blur', () => { skinByPointer = false; });
+skinSelect.addEventListener('change', () => {
+  applySkin(skinSelect.value);
+  skinSelect.blur(); // las flechas vuelven al juego
+});
+
 loadTheme();
+loadSkin();
 init();
