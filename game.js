@@ -105,6 +105,7 @@ const FLASH_MS = 250;
 const RECORDS_KEY = 'records';
 const TOP_SIZE = 5;
 const NAME_MAX = 12;
+const MAX_START_LEVEL = 10;
 
 const canvas = document.getElementById('board');
 const ctx = canvas.getContext('2d');
@@ -129,6 +130,12 @@ const gameoverTable = document.getElementById('gameover-table');
 const scoreForm = document.getElementById('score-form');
 const playerName = document.getElementById('player-name');
 const resetRecordsBtns = document.querySelectorAll('.reset-records-btn');
+const pauseOverlay = document.getElementById('pause-overlay');
+const resumeBtn = document.getElementById('resume-btn');
+const pauseRestartBtn = document.getElementById('pause-restart-btn');
+const controlsBtn = document.getElementById('controls-btn');
+const pauseControls = document.getElementById('pause-controls');
+const startLevelSelect = document.getElementById('start-level');
 
 let gridColor = '#22222e';
 let shineColor = 'rgba(255,255,255,0.12)';
@@ -295,6 +302,27 @@ function resetRecords() {
   scoreForm.classList.toggle('hidden', pendingScore === null);
 }
 
+let startLevel = 1; // elegido en el menú, para la próxima partida
+let baseLevel;      // nivel con el que empezó la partida en curso
+const heldKeys = new Set();    // teclas pulsadas ahora mismo
+const blockedKeys = new Set(); // pulsadas al reanudar/reiniciar: ignoradas hasta soltarlas
+
+function dropIntervalFor(lvl) {
+  return Math.max(100, 1000 - (lvl - 1) * 90);
+}
+
+function setStartLevel(value) {
+  const n = Number(value);
+  startLevel = Number.isInteger(n) && n >= 1 && n <= MAX_START_LEVEL ? n : 1;
+  startLevelSelect.value = String(startLevel);
+}
+
+function loadStartLevel() {
+  let saved = null;
+  try { saved = localStorage.getItem('startLevel'); } catch (e) {}
+  setStartLevel(saved);
+}
+
 function createBoard() {
   return Array.from({ length: ROWS }, () => new Array(COLS).fill(0));
 }
@@ -380,8 +408,8 @@ function clearLines() {
     lines += cleared;
     // Tinte y Gravedad pueden completar más de 4 filas a la vez
     score += LINE_SCORES[Math.min(cleared, LINE_SCORES.length - 1)] * level;
-    level = Math.floor(lines / 10) + 1;
-    dropInterval = Math.max(100, 1000 - (level - 1) * 90);
+    level = baseLevel + Math.floor(lines / 10);
+    dropInterval = dropIntervalFor(level);
     updateHUD();
   }
   return cleared;
@@ -673,19 +701,39 @@ function endGame() {
   showGameOverRecords();
 }
 
+function blockHeldKeys() {
+  for (const code of heldKeys) blockedKeys.add(code);
+}
+
+function setControlsExpanded(expanded) {
+  controlsBtn.setAttribute('aria-expanded', String(expanded));
+  pauseControls.hidden = !expanded;
+}
+
+function openPauseMenu() {
+  setControlsExpanded(false);
+  pauseOverlay.classList.remove('hidden');
+  resumeBtn.focus();
+}
+
+function closePauseMenu() {
+  // Soltar el foco para que Espacio/Enter no activen un botón oculto
+  if (pauseOverlay.contains(document.activeElement)) document.activeElement.blur();
+  pauseOverlay.classList.add('hidden');
+}
+
 function togglePause() {
   if (gameOver) return;
   paused = !paused;
   if (!paused) {
-    overlay.classList.add('hidden');
+    closePauseMenu();
+    blockHeldKeys();
     lastTime = performance.now();
     // loop() reprograma el frame; no llamar a requestAnimationFrame aquí
     loop(lastTime);
   } else {
     cancelAnimationFrame(animId);
-    overlayTitle.textContent = 'PAUSA';
-    overlayScore.textContent = '';
-    overlay.classList.remove('hidden');
+    openPauseMenu();
   }
 }
 
@@ -726,10 +774,11 @@ function init() {
   board = createBoard();
   score = 0;
   lines = 0;
-  level = 1;
+  baseLevel = startLevel;
+  level = baseLevel;
   paused = false;
   gameOver = false;
-  dropInterval = 1000;
+  dropInterval = dropIntervalFor(level);
   dropAccum = 0;
   pendingPowers = 0;
   freezeLeft = 0;
@@ -739,6 +788,8 @@ function init() {
   spawn();
   updateHUD();
   overlay.classList.add('hidden');
+  closePauseMenu();
+  blockHeldKeys();
   cancelAnimationFrame(animId);
   animId = requestAnimationFrame(loop);
 }
@@ -746,15 +797,31 @@ function init() {
 document.addEventListener('keydown', e => {
   // Las teclas sobre el selector de skin no llegan al juego, salvo que se abriera
   // con el ratón (cerrarlo sin cambiar no dispara 'change') o se pulse Escape
-  if (e.target.tagName === 'SELECT') {
+  if (e.target === skinSelect) {
     if (!skinByPointer && e.code !== 'Escape') return;
     e.preventDefault();
     e.target.blur();
+    if (e.code === 'Escape') return; // cierra el selector, sin pausar
   }
+  heldKeys.add(e.code);
+  // Una pulsación nueva implica que se soltó, aunque el keyup no llegara (p. ej. con Cmd)
+  if (!e.repeat) blockedKeys.delete(e.code);
   if (e.target instanceof HTMLInputElement) return; // escribiendo el nombre
-  if (e.code === 'KeyP') { togglePause(); return; }
+  if (e.code === 'KeyP' || e.code === 'Escape') {
+    if (!e.repeat) togglePause();
+    return;
+  }
   if (e.code === 'KeyT') { toggleTheme(); return; }
-  if (paused || gameOver) return;
+  if (paused) {
+    // Espacio es la caída: no debe reanudar ni reiniciar por tener el foco un botón
+    if (e.code === 'Space' && (e.target === resumeBtn || e.target === pauseRestartBtn)) e.preventDefault();
+    return;
+  }
+  if (gameOver) return;
+  if (blockedKeys.has(e.code)) {
+    if (e.code === 'Space') e.preventDefault();
+    return;
+  }
   switch (e.code) {
     case 'ArrowLeft':
       if (!collide(current.shape, current.x - 1, current.y)) current.x--;
@@ -777,7 +844,28 @@ document.addEventListener('keydown', e => {
   updateHUD();
 });
 
+document.addEventListener('keyup', e => {
+  // Firefox activa los botones con Espacio en el keyup
+  if (paused && e.code === 'Space' && (e.target === resumeBtn || e.target === pauseRestartBtn)) e.preventDefault();
+  heldKeys.delete(e.code);
+  blockedKeys.delete(e.code);
+});
+// Sin foco no llegan los keyup: olvidar las teclas
+window.addEventListener('blur', () => {
+  heldKeys.clear();
+  blockedKeys.clear();
+});
+
 restartBtn.addEventListener('click', init);
+resumeBtn.addEventListener('click', togglePause);
+pauseRestartBtn.addEventListener('click', init);
+controlsBtn.addEventListener('click', () => {
+  setControlsExpanded(controlsBtn.getAttribute('aria-expanded') !== 'true');
+});
+startLevelSelect.addEventListener('change', () => {
+  setStartLevel(startLevelSelect.value);
+  try { localStorage.setItem('startLevel', String(startLevel)); } catch (e) {}
+});
 themeToggle.addEventListener('click', () => {
   toggleTheme();
   themeToggle.blur(); // evita que Espacio active el botón durante la partida
@@ -803,6 +891,7 @@ resetRecordsBtns.forEach(btn => btn.addEventListener('click', resetRecords));
 
 loadTheme();
 loadSkin();
+loadStartLevel();
 // La partida no empieza hasta pulsar Jugar
 gameOver = true;
 records = loadRecords();
