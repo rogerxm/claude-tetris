@@ -7,10 +7,16 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <button id="theme-toggle" type="button" role="switch" aria-checked="false">
-    <span class="switch-track"><span class="switch-thumb"></span></span>
-    <span id="theme-label">Modo claro</span>
-  </button>
+  <div class="top-controls">
+    <label class="skin-picker">
+      Skin
+      <select id="skin-select"></select>
+    </label>
+    <button id="theme-toggle" type="button" role="switch" aria-checked="false">
+      <span class="switch-track"><span class="switch-thumb"></span></span>
+      <span id="theme-label">Modo claro</span>
+    </button>
+  </div>
   <h1 class="title">TETRIS</h1>
   <div class="wrapper">
     <div class="game-container">

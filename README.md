@@ -18,6 +18,7 @@ Implementación del clásico **Tetris** en JavaScript vanilla, usando HTML5 Canv
     - [Opción 2: servidor local (recomendado)](#opción-2-servidor-local-recomendado)
   - [Controles](#controles)
   - [Power-ups](#power-ups)
+  - [Skins](#skins)
   - [Cómo funciona](#cómo-funciona)
     - [1. `index.html`](#1-indexhtml)
     - [2. `style.css`](#2-stylecss)
@@ -45,6 +46,7 @@ Es una versión jugable del Tetris clásico con todas las mecánicas que esperar
 - **Niveles** que aumentan cada 10 líneas y aceleran la caída.
 - **Power-ups** aleatorios cada 5 líneas eliminadas.
 - **Pausa** y **Game Over** con opción de reinicio.
+- **Skins** visuales: Retro, Neon, Pastel y Pixel art.
 
 ---
 
@@ -107,6 +109,21 @@ Cada 5 líneas eliminadas, la siguiente pieza de la vista previa es un power-up:
 Cada **comodín** (★) tapa un hueco de su fila: la fila se elimina cuando tiene tantos comodines como celdas vacías, o más.
 
 Bomba y Rayo dan 10 × nivel puntos por bloque destruido. Las filas completadas gracias a un power-up puntúan y cuentan como cualquier otra.
+
+---
+
+## Skins
+
+El selector **Skin** (arriba a la derecha) cambia la apariencia al instante, también en pausa, sin recargar. La elección se guarda en `localStorage` (clave `skin`).
+
+| Skin      | Aspecto                                               |
+| --------- | ----------------------------------------------------- |
+| Retro     | Bloques cuadrados de color plano (por defecto).       |
+| Neon      | Fondo negro y bloques con resplandor.                 |
+| Pastel    | Colores suaves y esquinas redondeadas.                |
+| Pixel art | Textura pixelada sobre cada bloque.                   |
+
+La skin es independiente del tema claro / oscuro, salvo en Neon: es siempre negro, así que el botón de tema y la tecla `T` quedan desactivados. Al salir de Neon vuelve el tema que tenías.
 
 ---
 
@@ -195,7 +212,8 @@ Algunos parámetros fáciles de tunear en `game.js`:
 | `COLS`         | Columnas del tablero                     | `10`                  |
 | `ROWS`         | Filas del tablero                        | `20`                  |
 | `BLOCK`        | Tamaño en píxeles de cada celda          | `30`                  |
-| `COLORS`       | Paleta de piezas, comodín y power-ups    | 15 colores            |
+| `COLORS`       | Paleta de piezas, comodín y power-ups (skin Retro) | 15 colores  |
+| `SKINS`        | Nombre, paleta y dibujo de cada skin     | 4 skins               |
 | `LINE_SCORES`  | Puntos por 1, 2, 3 o 4 líneas eliminadas | `[0,100,300,500,800]` |
 | `dropInterval` | Velocidad inicial de caída en ms         | `1000`                |
 | `POWER_EVERY`  | Líneas entre power-ups                   | `5`                   |
