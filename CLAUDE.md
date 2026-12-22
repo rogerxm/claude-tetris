@@ -23,7 +23,7 @@ Three files, with `game.js` holding all logic (loaded as a classic script, not a
 - `loop(ts)` runs via `requestAnimationFrame`. It accumulates elapsed time in `dropAccum`, applies gravity when it exceeds `dropInterval`, then calls `draw()`. Pause and game over stop the loop with `cancelAnimationFrame(animId)`. Unpausing resets `lastTime` so the paused duration is not counted.
 - Piece lifecycle: `lockPiece()` → `merge()` → `clearLines()` → `spawn()`. `spawn()` promotes `next` to `current`, generates a new `next`, and calls `endGame()` if the new piece collides immediately.
 - `clearLines()` owns level and speed progression (`level = floor(lines/10)+1`, `dropInterval = max(100, 1000 - (level-1)*90)`) and the line-clear score (`LINE_SCORES[cleared] * level`). Soft drop gives +1 per cell and hard drop +2 per cell.
-- Pieces are 2D matrices of color indices. `PIECES` and `COLORS` are indexed 1–7, and 0 means empty. The same index is written into `board` on merge, so the color follows the cell.
+- Pieces are 2D matrices of color indices. `PIECES` and `COLORS` are indexed 1–8, and 0 means empty. The same index is written into `board` on merge, so the color follows the cell.
 - All movement goes through `collide(shape, ox, oy)`. Rotation (`tryRotate`) rotates a copy of the matrix clockwise and tries horizontal kicks `[0, -1, 1, -2, 2]`. There is no SRS or 7-bag, and piece choice is uniform random.
 - `draw()` renders every frame: grid, board, ghost piece (`ghostY()`, alpha 0.2), then the current piece. The next-piece preview is redrawn only on `spawn()`.
 - Keyboard input lives in a single `keydown` listener. `P` is handled before the `paused || gameOver` guard. The listener also calls `updateHUD()` after every key.
