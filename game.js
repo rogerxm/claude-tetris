@@ -14,7 +14,33 @@ const COLORS = [
   '#90caf9', // J - pale blue
   '#ffb74d', // L - orange
   '#9e9e9e', // Tuerca - gris metálico
+  '#f06292', // Comodín - rosa
+  '#ef5350', // Bomba
+  '#fdd835', // Rayo (fila)
+  '#fdd835', // Rayo (columna)
+  '#ab47bc', // Tinte
+  '#8d6e63', // Gravedad
+  '#29b6f6', // Congelar
 ];
+
+const WILD = 9;
+const BOMB = 10;
+const BEAM_ROW = 11;
+const BEAM_COL = 12;
+const DYE = 13;
+const GRAVITY = 14;
+const FREEZE = 15;
+
+// Icono dibujado sobre el bloque, por índice de color
+const ICONS = {
+  [WILD]: '★',
+  [BOMB]: '💣',
+  [BEAM_ROW]: '↔',
+  [BEAM_COL]: '↕',
+  [DYE]: '🎨',
+  [GRAVITY]: '⬇',
+  [FREEZE]: '❄',
+};
 
 const PIECES = [
   null,
@@ -29,6 +55,10 @@ const PIECES = [
 ];
 
 const LINE_SCORES = [0, 100, 300, 500, 800];
+const POWER_EVERY = 5;
+const POWER_CELL_SCORE = 10;
+const FREEZE_MS = 5000;
+const FLASH_MS = 250;
 
 const canvas = document.getElementById('board');
 const ctx = canvas.getContext('2d');
@@ -43,6 +73,7 @@ const overlayScore = document.getElementById('overlay-score');
 const restartBtn = document.getElementById('restart-btn');
 const themeToggle = document.getElementById('theme-toggle');
 const themeLabel = document.getElementById('theme-label');
+const powerStatusEl = document.getElementById('power-status');
 
 let gridColor = '#22222e';
 let shineColor = 'rgba(255,255,255,0.12)';
@@ -72,6 +103,7 @@ function loadTheme() {
 }
 
 let board, current, next, score, lines, level, paused, gameOver, lastTime, dropAccum, dropInterval, animId;
+let pendingPowers, freezeLeft, flash;
 
 function createBoard() {
   return Array.from({ length: ROWS }, () => new Array(COLS).fill(0));
@@ -81,6 +113,14 @@ function randomPiece() {
   const type = Math.floor(Math.random() * (PIECES.length - 1)) + 1;
   const shape = PIECES[type].map(row => [...row]);
   return { type, shape, x: Math.floor(COLS / 2) - Math.floor(shape[0].length / 2), y: 0 };
+}
+
+function randomPower() {
+  const powers = [BOMB, BEAM_ROW, DYE, GRAVITY, FREEZE];
+  let type = powers[Math.floor(Math.random() * powers.length)];
+  // La dirección del rayo se sortea aparte para que no salga el doble
+  if (type === BEAM_ROW && Math.random() < 0.5) type = BEAM_COL;
+  return { type, power: true, shape: [[type]], x: Math.floor(COLS / 2), y: 0 };
 }
 
 function collide(shape, ox, oy) {
@@ -124,10 +164,21 @@ function merge() {
         board[current.y + r][current.x + c] = current.shape[r][c];
 }
 
+// Cada comodín tapa un hueco de su fila
+function isRowFull(row) {
+  let empty = 0;
+  let wild = 0;
+  for (const v of row) {
+    if (v === 0) empty++;
+    else if (v === WILD) wild++;
+  }
+  return empty <= wild;
+}
+
 function clearLines() {
   let cleared = 0;
   for (let r = ROWS - 1; r >= 0; r--) {
-    if (board[r].every(v => v !== 0)) {
+    if (isRowFull(board[r])) {
       board.splice(r, 1);
       board.unshift(new Array(COLS).fill(0));
       cleared++;
@@ -135,12 +186,82 @@ function clearLines() {
     }
   }
   if (cleared) {
+    pendingPowers += Math.floor((lines + cleared) / POWER_EVERY) - Math.floor(lines / POWER_EVERY);
     lines += cleared;
-    score += (LINE_SCORES[cleared] || 0) * level;
+    // Tinte y Gravedad pueden completar más de 4 filas a la vez
+    score += LINE_SCORES[Math.min(cleared, LINE_SCORES.length - 1)] * level;
     level = Math.floor(lines / 10) + 1;
     dropInterval = Math.max(100, 1000 - (level - 1) * 90);
     updateHUD();
   }
+}
+
+// Vacía las celdas indicadas, puntúa los bloques destruidos y las resalta
+function destroyCells(cells) {
+  let destroyed = 0;
+  for (const [x, y] of cells) {
+    if (board[y][x]) destroyed++;
+    board[y][x] = 0;
+  }
+  score += destroyed * POWER_CELL_SCORE * level;
+  flash = { cells, left: FLASH_MS };
+}
+
+function explode(x, y) {
+  const cells = [];
+  for (let r = Math.max(0, y - 1); r <= Math.min(ROWS - 1, y + 1); r++)
+    for (let c = Math.max(0, x - 1); c <= Math.min(COLS - 1, x + 1); c++)
+      cells.push([c, r]);
+  destroyCells(cells);
+}
+
+function beamRow(y) {
+  // Si la fila de aterrizaje está vacía, actúa sobre la fila de apoyo
+  const target = board[y].every(v => v === 0) && y + 1 < ROWS ? y + 1 : y;
+  destroyCells(Array.from({ length: COLS }, (_, c) => [c, target]));
+  board.splice(target, 1);
+  board.unshift(new Array(COLS).fill(0));
+}
+
+function beamColumn(x) {
+  destroyCells(Array.from({ length: ROWS }, (_, r) => [x, r]));
+}
+
+function mostCommonColor() {
+  const counts = new Array(WILD).fill(0);
+  for (const row of board)
+    for (const v of row)
+      if (v && v !== WILD) counts[v]++;
+  const max = Math.max(...counts);
+  return max ? counts.indexOf(max) : 0;
+}
+
+function dye(x, y) {
+  let color = y + 1 < ROWS ? board[y + 1][x] : 0;
+  if (!color || color === WILD) color = mostCommonColor();
+  if (!color) return;
+  board = board.map(row => row.map(v => (v === color ? WILD : v)));
+}
+
+function applyGravity() {
+  for (let c = 0; c < COLS; c++) {
+    const stack = board.map(row => row[c]).filter(v => v !== 0);
+    const offset = ROWS - stack.length;
+    for (let r = 0; r < ROWS; r++)
+      board[r][c] = r < offset ? 0 : stack[r - offset];
+  }
+}
+
+function applyPower({ type, x, y }) {
+  switch (type) {
+    case BOMB: explode(x, y); break;
+    case BEAM_ROW: beamRow(y); break;
+    case BEAM_COL: beamColumn(x); break;
+    case DYE: dye(x, y); break;
+    case GRAVITY: applyGravity(); break;
+    case FREEZE: freezeLeft = FREEZE_MS; break;
+  }
+  updateHUD();
 }
 
 function ghostY() {
@@ -167,24 +288,48 @@ function softDrop() {
 }
 
 function lockPiece() {
-  merge();
+  // Los power-ups se consumen al aterrizar: no dejan bloque
+  if (current.power) applyPower(current);
+  else merge();
   clearLines();
   spawn();
 }
 
 function spawn() {
   current = next;
-  next = randomPiece();
+  if (pendingPowers > 0) {
+    pendingPowers--;
+    next = randomPower();
+  } else {
+    next = randomPiece();
+  }
   if (collide(current.shape, current.x, current.y)) {
     endGame();
   }
   drawNext();
+  updatePowerStatus();
 }
 
 function updateHUD() {
   scoreEl.textContent = score.toLocaleString();
   linesEl.textContent = lines;
   levelEl.textContent = level;
+  updatePowerStatus();
+}
+
+function updatePowerStatus() {
+  const frozen = freezeLeft > 0;
+  let text;
+  if (frozen) {
+    text = `❄ ${(freezeLeft / 1000).toFixed(1).replace('.', ',')} s`;
+  } else if (next.power) {
+    text = '¡Siguiente!';
+  } else {
+    const left = POWER_EVERY - (lines % POWER_EVERY);
+    text = left === 1 ? 'en 1 línea' : `en ${left} líneas`;
+  }
+  powerStatusEl.textContent = text;
+  canvas.classList.toggle('frozen', frozen);
 }
 
 function drawBlock(context, x, y, colorIndex, size, alpha) {
@@ -196,6 +341,14 @@ function drawBlock(context, x, y, colorIndex, size, alpha) {
   // highlight
   context.fillStyle = shineColor;
   context.fillRect(x * size + 1, y * size + 1, size - 2, 4);
+  const icon = ICONS[colorIndex];
+  if (icon) {
+    context.fillStyle = '#1e1e2a';
+    context.font = `${Math.floor(size * 0.6)}px system-ui, sans-serif`;
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    context.fillText(icon, x * size + size / 2, y * size + size / 2 + 2);
+  }
   context.globalAlpha = 1;
 }
 
@@ -225,6 +378,14 @@ function draw() {
     for (let c = 0; c < COLS; c++)
       drawBlock(ctx, c, r, board[r][c], BLOCK);
 
+  // destello de Bomba y Rayo
+  if (flash) {
+    ctx.globalAlpha = Math.max(0, flash.left / FLASH_MS) * 0.7;
+    ctx.fillStyle = COLORS[BEAM_ROW];
+    for (const [x, y] of flash.cells) ctx.fillRect(x * BLOCK, y * BLOCK, BLOCK, BLOCK);
+    ctx.globalAlpha = 1;
+  }
+
   // ghost
   const gy = ghostY();
   for (let r = 0; r < current.shape.length; r++)
@@ -242,8 +403,10 @@ function drawNext() {
   const NB = 30;
   nextCtx.clearRect(0, 0, nextCanvas.width, nextCanvas.height);
   const shape = next.shape;
-  const offX = Math.floor((4 - shape[0].length) / 2);
-  const offY = Math.floor((4 - shape.length) / 2);
+  // El power-up (1×1) va centrado exacto; las piezas, alineadas a la rejilla
+  const center = n => (next.power ? (4 - n) / 2 : Math.floor((4 - n) / 2));
+  const offX = center(shape[0].length);
+  const offY = center(shape.length);
   for (let r = 0; r < shape.length; r++)
     for (let c = 0; c < shape[r].length; c++)
       drawBlock(nextCtx, offX + c, offY + r, shape[r][c], NB);
@@ -261,7 +424,9 @@ function togglePause() {
   if (gameOver) return;
   paused = !paused;
   if (!paused) {
+    overlay.classList.add('hidden');
     lastTime = performance.now();
+    // loop() reprograma el frame; no llamar a requestAnimationFrame aquí
     loop(lastTime);
   } else {
     cancelAnimationFrame(animId);
@@ -274,7 +439,16 @@ function togglePause() {
 function loop(ts) {
   const dt = ts - lastTime;
   lastTime = ts;
-  dropAccum += dt;
+  if (flash) {
+    flash.left -= dt;
+    if (flash.left <= 0) flash = null;
+  }
+  if (freezeLeft > 0) {
+    freezeLeft = Math.max(0, freezeLeft - dt);
+    updatePowerStatus();
+  } else {
+    dropAccum += dt;
+  }
   if (dropAccum >= dropInterval) {
     dropAccum = 0;
     if (!collide(current.shape, current.x, current.y + 1)) {
@@ -297,6 +471,9 @@ function init() {
   gameOver = false;
   dropInterval = 1000;
   dropAccum = 0;
+  pendingPowers = 0;
+  freezeLeft = 0;
+  flash = null;
   lastTime = performance.now();
   next = randomPiece();
   spawn();

@@ -17,6 +17,7 @@
   --danger: #e57373;
   --grid: #22222e;
   --block-shine: rgba(255, 255, 255, 0.12);
+  --freeze: #4fc3f7;
 }
 
 [data-theme="light"] {
@@ -37,6 +38,7 @@
   --danger: #c62828;
   --grid: #e3e5ee;
   --block-shine: rgba(255, 255, 255, 0.35);
+  --freeze: #0277bd;
 }
 
 *, *::before, *::after {
@@ -119,6 +121,18 @@ body {
   border: 1px solid var(--border);
   background: var(--canvas-bg);
   border-radius: 4px;
+}
+
+/* ---- Power-ups ---- */
+#power-status {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+#board.frozen {
+  border-color: var(--freeze);
+  box-shadow: 0 0 40px var(--freeze);
 }
 
 /* ---- Controles ---- */
