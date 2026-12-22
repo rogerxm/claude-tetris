@@ -19,6 +19,7 @@ Implementación del clásico **Tetris** en JavaScript vanilla, usando HTML5 Canv
   - [Controles](#controles)
   - [Power-ups](#power-ups)
   - [Skins](#skins)
+  - [Records](#records)
   - [Cómo funciona](#cómo-funciona)
     - [1. `index.html`](#1-indexhtml)
     - [2. `style.css`](#2-stylecss)
@@ -47,6 +48,7 @@ Es una versión jugable del Tetris clásico con todas las mecánicas que esperar
 - **Power-ups** aleatorios cada 5 líneas eliminadas.
 - **Pausa** y **Game Over** con opción de reinicio.
 - **Skins** visuales: Retro, Neon, Pastel y Pixel art.
+- **Pantalla de inicio** y **records locales** (top 5, mejor combo y líneas máximas).
 
 ---
 
@@ -127,6 +129,17 @@ La skin es independiente del tema claro / oscuro, salvo en Neon: es siempre negr
 
 ---
 
+## Records
+
+La partida empieza al pulsar **Jugar** en la pantalla de inicio, que muestra las 5 mejores puntuaciones, el mejor combo y las líneas máximas. Se guardan en `localStorage` (clave `records`), solo en tu navegador.
+
+- Si al terminar la puntuación entra en el top 5, puedes escribir tu nombre (máximo 12 caracteres) y pulsar **Guardar** o `Enter`. Si pulsas **Reiniciar** sin guardar, se guarda con el nombre escrito o como «Anónimo».
+- El **combo** es el número de piezas consecutivas que eliminan al menos una línea. Un power-up que no completa líneas no lo rompe.
+- El mejor combo y las líneas máximas se actualizan al terminar cada partida; una partida reiniciada a medias no cuenta.
+- **Borrar records** elimina todo, previa confirmación. La partida recién terminada, si aún no se había guardado, todavía puede guardarse.
+
+---
+
 ## Cómo funciona
 
 El juego se compone de tres archivos que cooperan:
@@ -137,7 +150,7 @@ Define la estructura visual:
 
 - Un `<canvas id="board">` de **300 × 600** píxeles donde se renderiza el tablero.
 - Un panel lateral con `SCORE`, `LINES`, `LEVEL`, vista de la siguiente pieza y la lista de controles.
-- Un overlay para los estados **PAUSA** y **GAME OVER**.
+- Un overlay para los estados **PAUSA** y **GAME OVER**, y la pantalla de inicio con los records.
 
 ### 2. `style.css`
 
@@ -160,6 +173,8 @@ Contiene toda la lógica del juego. A grandes rasgos:
 ### Flujo del juego
 
 ```
+carga → pantalla de inicio con records → Jugar
+        ↓
 init()
   ├─ createBoard()                  → matriz vacía
   ├─ next = randomPiece()
@@ -175,7 +190,7 @@ init()
    keydown → mover / rotar / soft-drop / hard-drop / pausa
 ```
 
-Cuando una pieza recién generada ya colisiona al aparecer (`spawn`), se dispara `endGame()` y se muestra el overlay de **Game Over**.
+Cuando una pieza recién generada ya colisiona al aparecer (`spawn`), se dispara `endGame()` y se muestra el overlay de **Game Over** con los records.
 
 ---
 
